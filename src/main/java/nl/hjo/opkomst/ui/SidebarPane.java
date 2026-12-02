@@ -12,6 +12,7 @@ public class SidebarPane extends VBox {
     private final DatePicker datePicker;
     private final Label warningLabel;
     private final ToggleGroup viewModeGroup;
+    private boolean programmaticDateChange = false;
     private final DateTimeFormatter dtf = DateTimeFormatter.ofPattern("dd-MM-yyyy");
 
     public SidebarPane(Runnable onRefresh, Consumer<LocalDate> onDateChange, Consumer<String> onViewModeChange) {
@@ -32,8 +33,9 @@ public class SidebarPane extends VBox {
 
         datePicker = new DatePicker();
         datePicker.setMaxWidth(Double.MAX_VALUE);
+// In de constructor bij datePicker.setOnAction:
         datePicker.setOnAction(e -> {
-            if (datePicker.getValue() != null) {
+            if (!programmaticDateChange && datePicker.getValue() != null) {
                 onDateChange.accept(datePicker.getValue());
             }
         });
@@ -74,8 +76,14 @@ public class SidebarPane extends VBox {
         return rb;
     }
 
+// In setDate(LocalDate date):
     public void setDate(LocalDate date) {
-        datePicker.setValue(date);
+        programmaticDateChange = true;
+        try {
+            datePicker.setValue(date);
+        } finally {
+            programmaticDateChange = false;
+        }
     }
 
     public void showDateWarning(LocalDate picked, LocalDate closest) {
