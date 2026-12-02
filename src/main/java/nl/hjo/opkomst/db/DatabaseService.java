@@ -1,0 +1,235 @@
+package nl.hjo.opkomst.db;
+
+import nl.hjo.opkomst.model.PlayerAttendance;
+
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
+import java.sql.*;
+import java.time.LocalDate;
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.*;
+import java.util.logging.*;
+
+public class DatabaseService {
+    private static final Logger LOGGER = Logger.getLogger(DatabaseService.class.getName());
+    private static final Path USER_HOME = Path.of(System.getProperty("user.home"));
+    private static final Path LOG_FILE = USER_HOME.resolve("opkomst_dashboard.log");
+    private static final Path CONFIG_FILE = USER_HOME.resolve("opkomst_dashboard.properties");
+
+    private static String host;
+    private static int port;
+    private static String dbName;
+    private static String schema;
+    private static String url;
+    private static String user;
+    private static String pass;
+
+    static {
+        setupLogger();
+        loadConfig();
+    }
+
+    private static void setupLogger() {
+        try {
+            FileHandler fileHandler = new FileHandler(LOG_FILE.toString(), true);
+            fileHandler.setFormatter(new SimpleFormatter());
+            LOGGER.addHandler(fileHandler);
+            LOGGER.setLevel(Level.ALL);
+        } catch (IOException e) {
+            System.err.println("Kon logbestand niet aanmaken: " + e.getMessage());
+        }
+    }
+
+    private static void loadConfig() {
+        Properties props = new Properties();
+
+        // Maak een standaard configuratiebestand aan als het nog niet bestaat
+        if (Files.notExists(CONFIG_FILE)) {
+            createDefaultConfigFile();
+        }
+
+        if (Files.exists(CONFIG_FILE)) {
+            try (InputStream in = Files.newInputStream(CONFIG_FILE)) {
+                props.load(in);
+                LOGGER.info("Configuratie geladen uit " + CONFIG_FILE);
+            } catch (IOException e) {
+                LOGGER.log(Level.WARNING, "Kon configuratiebestand niet lezen, val terug op defaults", e);
+            }
+        }
+
+        // Omgevingsvariabelen krijgen voorrang boven het .properties-bestand
+        host = getSetting(props, "db.host", "HJO_DB_HOST", "192.168.2.46");
+        port = Integer.parseInt(getSetting(props, "db.port", "HJO_DB_PORT", "5432"));
+        dbName = getSetting(props, "db.name", "HJO_DB_NAME", "hjodb");
+        schema = getSetting(props, "db.schema", "HJO_DB_SCHEMA", "hjo");
+        user = getSetting(props, "db.user", "HJO_DB_USER", "postgres");
+        pass = getSetting(props, "db.pass", "HJO_DB_PASS", "adminpass");
+
+        String connectTimeout = getSetting(props, "db.connectTimeout", "HJO_DB_CONNECT_TIMEOUT", "5");
+        String socketTimeout = getSetting(props, "db.socketTimeout", "HJO_DB_SOCKET_TIMEOUT", "10");
+
+        url = String.format(
+                "jdbc:postgresql://%s:%d/%s?currentSchema=%s&connectTimeout=%s&socketTimeout=%s",
+                host, port, dbName, schema, connectTimeout, socketTimeout
+        );
+    }
+
+    private static String getSetting(Properties props, String propKey, String envKey, String defaultValue) {
+        String envVal = System.getenv(envKey);
+        if (envVal != null && !envVal.isBlank()) {
+            return envVal.trim();
+        }
+        String propVal = props.getProperty(propKey);
+        if (propVal != null && !propVal.isBlank()) {
+            return propVal.trim();
+        }
+        return defaultValue;
+    }
+
+    private static void createDefaultConfigFile() {
+        Properties defaults = new Properties();
+        defaults.setProperty("db.host", "192.168.2.46");
+        defaults.setProperty("db.port", "5432");
+        defaults.setProperty("db.name", "hjodb");
+        defaults.setProperty("db.schema", "hjo");
+        defaults.setProperty("db.user", "postgres");
+        defaults.setProperty("db.pass", "adminpass");
+        defaults.setProperty("db.connectTimeout", "5");
+        defaults.setProperty("db.socketTimeout", "10");
+
+        try (OutputStream out = Files.newOutputStream(CONFIG_FILE, StandardOpenOption.CREATE_NEW)) {
+            defaults.store(out, "Databaseconfiguratie voor Opkomst Dashboard");
+            LOGGER.info("Standaard configuratiebestand aangemaakt op " + CONFIG_FILE);
+        } catch (IOException e) {
+            LOGGER.log(Level.WARNING, "Kon standaard configuratiebestand niet aanmaken", e);
+        }
+    }
+
+    private Connection getConnection() throws SQLException {
+        LOGGER.info("Verbinden met PostgreSQL op " + host + ":" + port + " (db: " + dbName + ", user: " + user + ")...");
+        try {
+            Connection conn = DriverManager.getConnection(url, user, pass);
+            LOGGER.info("Databaseverbinding succesvol tot stand gebracht.");
+            return conn;
+        } catch (SQLException ex) {
+            String diagnose = diagnoseSqlException(ex);
+            String fullMessage = diagnose + "\n\nTechnische details:\n"
+                    + "SQLState: " + ex.getSQLState() + " | Foutcode: " + ex.getErrorCode() + "\n"
+                    + "Melding: " + ex.getMessage();
+
+            LOGGER.log(Level.SEVERE, "Databaseverbinding mislukt: " + fullMessage, ex);
+            writeCrashDetailToFile(fullMessage, ex);
+
+            throw new SQLException(fullMessage, ex.getSQLState(), ex.getErrorCode(), ex);
+        }
+    }
+
+    private String diagnoseSqlException(SQLException ex) {
+        String state = ex.getSQLState() != null ? ex.getSQLState() : "";
+        String msg = ex.getMessage() != null ? ex.getMessage().toLowerCase() : "";
+
+        if (state.startsWith("08") || msg.contains("connection refused") || msg.contains("timed out") || msg.contains("no route to host")) {
+            return "Kan de databaseserver (" + host + ":" + port + ") niet bereiken.\n"
+                 + "• Controleer of je op hetzelfde netwerk/VPN zit.\n"
+                 + "• Controleer of de PostgreSQL-server aan staat en poort " + port + " openstaat.\n"
+                 + "• Controleer eventueel de instellingen in: " + CONFIG_FILE;
+        }
+        if ("28P01".equals(state) || "28000".equals(state) || msg.contains("password authentication failed")) {
+            return "Inloggen op de database geweigerd voor gebruiker '" + user + "'.\n"
+                 + "• Controleer de gebruikersnaam en het wachtwoord in " + CONFIG_FILE + " of pg_hba.conf.";
+        }
+        if ("3D000".equals(state)) {
+            return "Database '" + dbName + "' bestaat niet op server " + host + ".";
+        }
+        if ("3F000".equals(state)) {
+            return "Schema '" + schema + "' bestaat niet in database '" + dbName + "'.";
+        }
+        return "Onverwachte databasefout tijdens verbinden met " + host + ".";
+    }
+
+    private void writeCrashDetailToFile(String message, Throwable ex) {
+        try {
+            String timestamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"));
+            String entry = "\n=== [" + timestamp + "] VERBINDINGSFOUT ===\n" + message + "\n";
+            Files.writeString(LOG_FILE, entry, StandardOpenOption.CREATE, StandardOpenOption.APPEND);
+        } catch (IOException ignored) {
+        }
+    }
+
+    public Map<LocalDate, String> loadActivities() throws SQLException {
+        Map<LocalDate, String> activities = new TreeMap<>();
+        String sql = "SELECT activity_date, activity_type FROM " + schema + ".activities ORDER BY activity_date";
+
+        try (Connection conn = getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
+
+            while (rs.next()) {
+                activities.put(rs.getDate("activity_date").toLocalDate(), rs.getString("activity_type"));
+            }
+            LOGGER.info(activities.size() + " activiteiten geladen uit database.");
+        }
+        return activities;
+    }
+
+    public List<PlayerAttendance> loadAttendance(LocalDate selectedDate) throws SQLException {
+        List<PlayerAttendance> list = new ArrayList<>();
+        String sql = """
+            SELECT p.id, p.first_name, p.group_id, COALESCE(a.status, 'O') AS status
+            FROM %s.players p
+            LEFT JOIN %s.attendance a ON p.id = a.player_id AND a.activity_date = ?
+            ORDER BY p.group_id, p.first_name
+            """.formatted(schema, schema);
+
+        try (Connection conn = getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql)) {
+
+            stmt.setDate(1, java.sql.Date.valueOf(selectedDate));
+            try (ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    list.add(new PlayerAttendance(
+                        rs.getInt("id"),
+                        rs.getString("first_name"),
+                        rs.getInt("group_id"),
+                        rs.getString("status")
+                    ));
+                }
+            }
+            LOGGER.info(list.size() + " speelsters geladen voor datum " + selectedDate);
+        }
+        return list;
+    }
+
+    public void saveAttendance(LocalDate selectedDate, List<PlayerAttendance> players) throws SQLException {
+        String sql = """
+            INSERT INTO %s.attendance (player_id, activity_date, status)
+            VALUES (?, ?, ?)
+            ON CONFLICT (player_id, activity_date)
+            DO UPDATE SET status = EXCLUDED.status
+            """.formatted(schema);
+
+        try (Connection conn = getConnection()) {
+            conn.setAutoCommit(false);
+            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
+                for (PlayerAttendance p : players) {
+                    stmt.setInt(1, p.getId());
+                    stmt.setDate(2, java.sql.Date.valueOf(selectedDate));
+                    stmt.setString(3, p.getStatus().getCode());
+                    stmt.addBatch();
+                }
+                stmt.executeBatch();
+                conn.commit();
+                LOGGER.info("Opkomst voor " + players.size() + " speelsters opgeslagen voor " + selectedDate);
+            } catch (SQLException ex) {
+                conn.rollback();
+                LOGGER.log(Level.SEVERE, "Rollback uitgevoerd bij opslaan opkomst", ex);
+                throw ex;
+            }
+        }
+    }
+}

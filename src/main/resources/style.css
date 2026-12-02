@@ -1,0 +1,57 @@
+/* Algemene lettergrootte voor de hele app (standaard was ~12px) */
+.root {
+    -fx-font-size: 15px;
+}
+
+/* Compacte marges voor labels, knoppen en keuzerondjes */
+.label {
+    -fx-padding: 0;
+}
+
+.radio-button {
+    -fx-padding: 1 0 1 0;
+}
+
+.button {
+    -fx-padding: 5 12 5 12;
+}
+
+/* Compacte dropdowns (ComboBox) */
+.combo-box .list-cell {
+    -fx-padding: 2 6 2 6;
+}
+
+/* Compacte tabbladen */
+.tab {
+    -fx-padding: 4 10 4 10;
+}
+
+/* Compacte tabelrijen ondanks grotere tekst */
+.table-row-cell {
+    -fx-cell-size: 28px;
+}
+
+.table-cell {
+    -fx-padding: 2 6 2 6;
+}
+
+/* Compacte balk onderaan (TitledPane) */
+.titled-pane > .title {
+    -fx-padding: 5 10 5 10;
+}
+
+/* Kopteksten die automatisch meeschalen */
+.header-title {
+    -fx-font-size: 1.4em;
+    -fx-font-weight: bold;
+}
+
+.section-title {
+    -fx-font-size: 1.15em;
+    -fx-font-weight: bold;
+}
+
+.group-title {
+    -fx-font-size: 1.05em;
+    -fx-font-weight: bold;
+}
