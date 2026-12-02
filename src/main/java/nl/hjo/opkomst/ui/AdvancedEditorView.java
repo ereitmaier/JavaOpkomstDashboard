@@ -33,7 +33,7 @@ public class AdvancedEditorView extends VBox {
         colStatus.setCellFactory(ComboBoxTableCell.forTableColumn(FXCollections.observableArrayList(StatusOption.getAllOptions())));
         colStatus.setOnEditCommit(event -> event.getRowValue().setStatus(event.getNewValue()));
 
-        table.getColumns().addAll(colName, colGrp, colStatus);
+        table.getColumns().addAll(List.of(colName, colGrp, colStatus));
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
         Button saveBtn = UiHelper.createSaveButton(onSave);

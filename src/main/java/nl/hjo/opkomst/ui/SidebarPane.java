@@ -33,7 +33,7 @@ public class SidebarPane extends VBox {
 
         datePicker = new DatePicker();
         datePicker.setMaxWidth(Double.MAX_VALUE);
-// In de constructor bij datePicker.setOnAction:
+
         datePicker.setOnAction(e -> {
             if (!programmaticDateChange && datePicker.getValue() != null) {
                 onDateChange.accept(datePicker.getValue());

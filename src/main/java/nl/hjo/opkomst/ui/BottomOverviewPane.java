@@ -11,6 +11,7 @@ import nl.hjo.opkomst.model.PlayerAttendance;
 import java.util.List;
 
 public class BottomOverviewPane extends TitledPane {
+
     private final TableView<PlayerAttendance> table;
 
     public BottomOverviewPane() {
@@ -29,7 +30,7 @@ public class BottomOverviewPane extends TitledPane {
         TableColumn<PlayerAttendance, String> colStat = new TableColumn<>("Status");
         colStat.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().getStatus().getLabel()));
 
-        table.getColumns().addAll(colId, colName, colGrp, colStat);
+        table.getColumns().addAll(List.of(colId, colName, colGrp, colStat));
         table.setColumnResizePolicy(TableView.CONSTRAINED_RESIZE_POLICY);
 
         setText("Bekijk volledige statuslijst van alle spelers op deze datum");

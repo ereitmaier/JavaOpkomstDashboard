@@ -142,7 +142,7 @@ public class InjuredOverviewView extends BorderPane {
         TableColumn<InjuredPlayerStats, Number> colTotalG = new TableColumn<>("Totaal 'G' (Seizoen)");
         colTotalG.setCellValueFactory(c -> new SimpleIntegerProperty(c.getValue().totalG()));
 
-        table.getColumns().addAll(colName, colStreak, colSince);
+        table.getColumns().addAll(List.of(colName, colStreak, colSince));
 
         if (isDetail) {
             TableColumn<InjuredPlayerStats, String> colAttBefore = new TableColumn<>("Opkomst vóór blessure");
@@ -155,7 +155,7 @@ public class InjuredOverviewView extends BorderPane {
             colRaw.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().rawLast8()));
             colRaw.setStyle("-fx-font-family: 'Monospaced';");
 
-            table.getColumns().addAll(colAttBefore, colPctBefore, colRaw);
+            table.getColumns().addAll(List.of(colAttBefore, colPctBefore, colRaw));
         }
 
         table.getColumns().add(colTotalG);
@@ -178,11 +178,11 @@ public class InjuredOverviewView extends BorderPane {
                 sb.append("📌 *Groep ").append(grpId).append("* (").append(players.size()).append(")\n");
                 for (InjuredPlayerStats p : players) {
                     sb.append("• *").append(p.firstName()).append("* — ")
-                      .append(p.streakG()).append("× 'G' (sinds ").append(p.sinceDate().format(dtf)).append(")");
+                            .append(p.streakG()).append("× 'G' (sinds ").append(p.sinceDate().format(dtf)).append(")");
                     if (isDetail) {
                         sb.append(" | Opkomst vóór: *").append(p.getAttendanceBeforeText())
-                          .append("* (").append(p.getAttendanceBeforePctText()).append(")")
-                          .append(" | `").append(p.rawLast8()).append("`");
+                                .append("* (").append(p.getAttendanceBeforePctText()).append(")")
+                                .append(" | `").append(p.rawLast8()).append("`");
                     }
                     sb.append("\n");
                 }

@@ -8,9 +8,8 @@
 
     <properties>
         <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
-        <maven.compiler.source>17</maven.compiler.source>
-        <maven.compiler.target>17</maven.compiler.target>
-        <javafx.version>17.0.10</javafx.version>
+        <maven.compiler.release>17</maven.compiler.release>
+        <javafx.version>17.0.13</javafx.version>
     </properties>
 
     <dependencies>
@@ -141,7 +140,6 @@
                             <goal>shade</goal>
                         </goals>
                         <configuration>
-                            <!-- Voorkomt waarschuwingen over dubbele handtekeningen -->
                             <filters>
                                 <filter>
                                     <artifact>*:*</artifact>
@@ -149,6 +147,8 @@
                                         <exclude>META-INF/*.SF</exclude>
                                         <exclude>META-INF/*.DSA</exclude>
                                         <exclude>META-INF/*.RSA</exclude>
+                                        <exclude>module-info.class</exclude>
+                                        <exclude>META-INF/versions/*/module-info.class</exclude>
                                     </excludes>
                                 </filter>
                             </filters>
