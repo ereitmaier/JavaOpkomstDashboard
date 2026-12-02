@@ -29,6 +29,18 @@ public class DatabaseService {
     private static String user;
     private static String pass;
 
+    public record TrainingHistoryData(
+            List<LocalDate> trainingDates,
+            List<PlayerHistory> players
+    ) {
+        public record PlayerHistory(
+                int id,
+                String firstName,
+                int groupId,
+                Map<LocalDate, String> statusByDate
+        ) {}
+    }
+
     static {
         setupLogger();
         loadConfig();
@@ -203,6 +215,74 @@ public class DatabaseService {
             LOGGER.log(Level.INFO, "{0} speelsters geladen voor datum {1}", new Object[]{list.size(), selectedDate});
         }
         return list;
+    }
+
+    public TrainingHistoryData loadTrainingHistory(LocalDate upToDate) throws SQLException {
+        List<LocalDate> trainingDates = new ArrayList<>();
+        String dateSql = """
+            SELECT activity_date
+            FROM %s.activities
+            WHERE activity_type = 'T' AND activity_date <= ?
+            ORDER BY activity_date ASC
+            """.formatted(schema);
+
+        try (Connection conn = getConnection()) {
+            try (PreparedStatement stmt = conn.prepareStatement(dateSql)) {
+                stmt.setDate(1, java.sql.Date.valueOf(upToDate));
+                try (ResultSet rs = stmt.executeQuery()) {
+                    while (rs.next()) {
+                        trainingDates.add(rs.getDate("activity_date").toLocalDate());
+                    }
+                }
+            }
+
+            Map<Integer, TrainingHistoryData.PlayerHistory> playerMap = new LinkedHashMap<>();
+            String playerSql = """
+                SELECT id, first_name, group_id
+                FROM %s.players
+                WHERE group_id IN (1, 2)
+                ORDER BY group_id, first_name
+                """.formatted(schema);
+
+            try (PreparedStatement stmt = conn.prepareStatement(playerSql);
+                 ResultSet rs = stmt.executeQuery()) {
+                while (rs.next()) {
+                    int id = rs.getInt("id");
+                    String name = rs.getString("first_name") != null ? rs.getString("first_name").trim() : "";
+                    int grp = rs.getInt("group_id");
+                    playerMap.put(id, new TrainingHistoryData.PlayerHistory(id, name, grp, new HashMap<>()));
+                }
+            }
+
+            if (!trainingDates.isEmpty() && !playerMap.isEmpty()) {
+                String attSql = """
+                    SELECT a.player_id, a.activity_date, COALESCE(a.status, 'O') AS status
+                    FROM %s.attendance a
+                    JOIN %s.activities act ON a.activity_date = act.activity_date
+                    WHERE act.activity_type = 'T' AND a.activity_date <= ?
+                    """.formatted(schema, schema);
+
+                try (PreparedStatement stmt = conn.prepareStatement(attSql)) {
+                    stmt.setDate(1, java.sql.Date.valueOf(upToDate));
+                    try (ResultSet rs = stmt.executeQuery()) {
+                        while (rs.next()) {
+                            int pid = rs.getInt("player_id");
+                            TrainingHistoryData.PlayerHistory ph = playerMap.get(pid);
+                            if (ph != null) {
+                                LocalDate dt = rs.getDate("activity_date").toLocalDate();
+                                String st = rs.getString("status").trim().toUpperCase();
+                                ph.statusByDate().put(dt, st);
+                            }
+                        }
+                    }
+                }
+            }
+
+            LOGGER.log(Level.INFO, "Trainingshistorie geladen t/m {0}: {1} trainingen, {2} speelsters.",
+                    new Object[]{upToDate, trainingDates.size(), playerMap.size()});
+
+            return new TrainingHistoryData(trainingDates, new ArrayList<>(playerMap.values()));
+        }
     }
 
     public void saveAttendance(LocalDate selectedDate, List<PlayerAttendance> players) throws SQLException {

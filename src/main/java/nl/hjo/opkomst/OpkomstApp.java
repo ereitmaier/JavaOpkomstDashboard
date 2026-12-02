@@ -150,6 +150,14 @@ public class OpkomstApp extends Application {
                 mainContentPane.getChildren().add(new AdvancedEditorView(currentPlayers, this::saveChanges));
             case "Ongefilterd" ->
                 mainContentPane.getChildren().add(new UnfilteredView(currentPlayers));
+            case "📊 Fitheidsgrafieken" -> {
+                try {
+                    var history = dbService.loadTrainingHistory(selectedDate);
+                    mainContentPane.getChildren().add(new FitnessChartsView(history, selectedDate));
+                } catch (SQLException e) {
+                    UiHelper.showAlert(Alert.AlertType.ERROR, "Database Fout", "Kon trainingshistorie niet laden: " + e.getMessage());
+                }
+            }
             default ->
                 mainContentPane.getChildren().add(new StandardView(currentPlayers, selectedDate, activities.get(selectedDate)));
         }
