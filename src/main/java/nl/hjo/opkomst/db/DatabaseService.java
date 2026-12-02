@@ -56,7 +56,7 @@ public class DatabaseService {
         if (Files.exists(CONFIG_FILE)) {
             try (InputStream in = Files.newInputStream(CONFIG_FILE)) {
                 props.load(in);
-                LOGGER.info("Configuratie geladen uit " + CONFIG_FILE);
+                LOGGER.log(Level.INFO, "Configuratie geladen uit {0}", CONFIG_FILE);
             } catch (IOException e) {
                 LOGGER.log(Level.WARNING, "Kon configuratiebestand niet lezen, val terug op defaults", e);
             }
@@ -104,14 +104,14 @@ public class DatabaseService {
 
         try (OutputStream out = Files.newOutputStream(CONFIG_FILE, StandardOpenOption.CREATE_NEW)) {
             defaults.store(out, "Databaseconfiguratie voor Opkomst Dashboard");
-            LOGGER.info("Standaard configuratiebestand aangemaakt op " + CONFIG_FILE);
+            LOGGER.log(Level.INFO, "Standaard configuratiebestand aangemaakt op {0}", CONFIG_FILE);
         } catch (IOException e) {
             LOGGER.log(Level.WARNING, "Kon standaard configuratiebestand niet aanmaken", e);
         }
     }
 
     private Connection getConnection() throws SQLException {
-        LOGGER.info("Verbinden met PostgreSQL op " + host + ":" + port + " (db: " + dbName + ", user: " + user + ")...");
+        LOGGER.log(Level.INFO, "Verbinden met PostgreSQL op {0}:{1} (db: {2}, user: {3})...", new Object[]{host, port, dbName, user});
         try {
             Connection conn = DriverManager.getConnection(url, user, pass);
             LOGGER.info("Databaseverbinding succesvol tot stand gebracht.");
@@ -172,7 +172,7 @@ public class DatabaseService {
             while (rs.next()) {
                 activities.put(rs.getDate("activity_date").toLocalDate(), rs.getString("activity_type"));
             }
-            LOGGER.info(activities.size() + " activiteiten geladen uit database.");
+            LOGGER.log(Level.INFO, "{0} activiteiten geladen uit database.", activities.size());
         }
         return activities;
     }
@@ -200,7 +200,7 @@ public class DatabaseService {
                     ));
                 }
             }
-            LOGGER.info(list.size() + " speelsters geladen voor datum " + selectedDate);
+            LOGGER.log(Level.INFO, "{0} speelsters geladen voor datum {1}", new Object[]{list.size(), selectedDate});
         }
         return list;
     }
@@ -224,7 +224,7 @@ public class DatabaseService {
                 }
                 stmt.executeBatch();
                 conn.commit();
-                LOGGER.info("Opkomst voor " + players.size() + " speelsters opgeslagen voor " + selectedDate);
+                LOGGER.log(Level.INFO, "Opkomst voor {0} speelsters opgeslagen voor {1}", new Object[]{players.size(), selectedDate});
             } catch (SQLException ex) {
                 conn.rollback();
                 LOGGER.log(Level.SEVERE, "Rollback uitgevoerd bij opslaan opkomst", ex);
