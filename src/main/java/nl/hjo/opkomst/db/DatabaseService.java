@@ -11,6 +11,7 @@ import java.nio.file.StandardOpenOption;
 import java.sql.*;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
 import java.util.logging.*;
@@ -41,6 +42,30 @@ public class DatabaseService {
         ) {}
     }
 
+    public record AttendanceChange(
+            int id,
+            int playerId,
+            String firstName,
+            int groupId,
+            LocalDate activityDate,
+            String activityType,
+            String status,
+            OffsetDateTime recordedAt,
+            String comment
+    ) {}
+
+    public record AttendanceChangeStat(
+            int playerId,
+            String firstName,
+            int groupId,
+            int totalChanges,
+            int changesToAbsent,
+            int lastMinute24h,
+            double avgHoursAfterInitial,
+            double maxHoursAfterInitial,
+            Double avgHoursBetweenChanges
+    ) {}
+    
     static {
         setupLogger();
         loadConfig();
@@ -60,7 +85,6 @@ public class DatabaseService {
     private static void loadConfig() {
         Properties props = new Properties();
 
-        // Maak een standaard configuratiebestand aan als het nog niet bestaat
         if (Files.notExists(CONFIG_FILE)) {
             createDefaultConfigFile();
         }
@@ -74,7 +98,6 @@ public class DatabaseService {
             }
         }
 
-        // Omgevingsvariabelen krijgen voorrang boven het .properties-bestand
         host = getSetting(props, "db.host", "HJO_DB_HOST", "192.168.2.46");
         port = Integer.parseInt(getSetting(props, "db.port", "HJO_DB_PORT", "5432"));
         dbName = getSetting(props, "db.name", "HJO_DB_NAME", "hjodb");
@@ -191,10 +214,11 @@ public class DatabaseService {
 
     public List<PlayerAttendance> loadAttendance(LocalDate selectedDate) throws SQLException {
         List<PlayerAttendance> list = new ArrayList<>();
+        // AANGEPAST: leest nu uit v_current_attendance i.p.v. attendance
         String sql = """
             SELECT p.id, p.first_name, p.group_id, COALESCE(a.status, 'O') AS status
             FROM %s.players p
-            LEFT JOIN %s.attendance a ON p.id = a.player_id AND a.activity_date = ?
+            LEFT JOIN %s.v_current_attendance a ON p.id = a.player_id AND a.activity_date = ?
             ORDER BY p.group_id, p.first_name
             """.formatted(schema, schema);
 
@@ -257,7 +281,7 @@ public class DatabaseService {
             if (!trainingDates.isEmpty() && !playerMap.isEmpty()) {
                 String attSql = """
                     SELECT a.player_id, a.activity_date, COALESCE(a.status, 'O') AS status
-                    FROM %s.attendance a
+                    FROM %s.v_current_attendance a
                     JOIN %s.activities act ON a.activity_date = act.activity_date
                     WHERE act.activity_type = 'T' AND a.activity_date <= ?
                     """.formatted(schema, schema);
@@ -285,31 +309,156 @@ public class DatabaseService {
         }
     }
 
+    /**
+     * Overloaded methode voor backwards-compatibility als er geen aparte reden wordt meegegeven.
+     */
     public void saveAttendance(LocalDate selectedDate, List<PlayerAttendance> players) throws SQLException {
-        String sql = """
-            INSERT INTO %s.attendance (player_id, activity_date, status)
-            VALUES (?, ?, ?)
-            ON CONFLICT (player_id, activity_date)
-            DO UPDATE SET status = EXCLUDED.status
+        saveAttendance(selectedDate, players, null);
+    }
+
+    /**
+     * AANGEPAST: Append-only opslaan. Voegt alleen een record toe als het nieuw is ('initieel')
+     * of als de status daadwerkelijk is gewijzigd t.o.v. de laatste status.
+     */
+    public void saveAttendance(LocalDate selectedDate, List<PlayerAttendance> players, String reason) throws SQLException {
+        String selectCurrentSql = """
+            SELECT player_id, status
+            FROM %s.v_current_attendance
+            WHERE activity_date = ?
+            """.formatted(schema);
+
+        String insertSql = """
+            INSERT INTO %s.attendance (player_id, activity_date, status, comment)
+            VALUES (?, ?, ?, ?)
             """.formatted(schema);
 
         try (Connection conn = getConnection()) {
             conn.setAutoCommit(false);
-            try (PreparedStatement stmt = conn.prepareStatement(sql)) {
-                for (PlayerAttendance p : players) {
-                    stmt.setInt(1, p.getId());
-                    stmt.setDate(2, java.sql.Date.valueOf(selectedDate));
-                    stmt.setString(3, p.getStatus().getCode());
-                    stmt.addBatch();
+            try {
+                // 1. Haal huidige bekende statussen voor deze datum op
+                Map<Integer, String> currentStatusMap = new HashMap<>();
+                try (PreparedStatement selStmt = conn.prepareStatement(selectCurrentSql)) {
+                    selStmt.setDate(1, java.sql.Date.valueOf(selectedDate));
+                    try (ResultSet rs = selStmt.executeQuery()) {
+                        while (rs.next()) {
+                            currentStatusMap.put(rs.getInt("player_id"), rs.getString("status").trim().toUpperCase());
+                        }
+                    }
                 }
-                stmt.executeBatch();
+
+                // 2. Voeg alleen nieuwe of gewijzigde statussen toe
+                int insertCount = 0;
+                try (PreparedStatement insStmt = conn.prepareStatement(insertSql)) {
+                    for (PlayerAttendance p : players) {
+                        String newStatus = p.getStatus().getCode().trim().toUpperCase();
+                        String oldStatus = currentStatusMap.get(p.getId());
+
+                        if (oldStatus == null) {
+                            insStmt.setInt(1, p.getId());
+                            insStmt.setDate(2, java.sql.Date.valueOf(selectedDate));
+                            insStmt.setString(3, newStatus);
+                            insStmt.setString(4, "initieel");
+                            insStmt.addBatch();
+                            insertCount++;
+                        } else if (!oldStatus.equals(newStatus)) {
+                            String comment = "gewijzigd van '" + oldStatus + "' naar '" + newStatus + "'";
+                            if (reason != null && !reason.isBlank()) {
+                                comment += " - " + reason.trim();
+                            }
+                            insStmt.setInt(1, p.getId());
+                            insStmt.setDate(2, java.sql.Date.valueOf(selectedDate));
+                            insStmt.setString(3, newStatus);
+                            insStmt.setString(4, comment);
+                            insStmt.addBatch();
+                            insertCount++;
+                        }
+                    }
+                    if (insertCount > 0) {
+                        insStmt.executeBatch();
+                    }
+                }
+
                 conn.commit();
-                LOGGER.log(Level.INFO, "Opkomst voor {0} speelsters opgeslagen voor {1}", new Object[]{players.size(), selectedDate});
+                LOGGER.log(Level.INFO, "{0} nieuwe/gewijzigde opkomstregels opgeslagen voor {1}", new Object[]{insertCount, selectedDate});
             } catch (SQLException ex) {
                 conn.rollback();
                 LOGGER.log(Level.SEVERE, "Rollback uitgevoerd bij opslaan opkomst", ex);
                 throw ex;
             }
         }
+    }
+
+    /**
+     * NIEUW: Haalt alle statuswijzigingen op (waar comment != 'initieel') voor het wijzigingen-tabblad.
+     */
+    public List<AttendanceChange> loadAttendanceChanges() throws SQLException {
+        List<AttendanceChange> changes = new ArrayList<>();
+        String sql = """
+            SELECT a.id, a.player_id, p.first_name, p.group_id,
+                   a.activity_date, act.activity_type, a.status,
+                   a.recorded_at, a.comment
+            FROM %s.attendance a
+            JOIN %s.players p ON a.player_id = p.id
+            JOIN %s.activities act ON a.activity_date = act.activity_date
+            WHERE a.comment IS DISTINCT FROM 'initieel'
+            ORDER BY a.recorded_at DESC, a.id DESC
+            """.formatted(schema, schema, schema);
+
+        try (Connection conn = getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
+
+            while (rs.next()) {
+                changes.add(new AttendanceChange(
+                        rs.getInt("id"),
+                        rs.getInt("player_id"),
+                        rs.getString("first_name"),
+                        rs.getInt("group_id"),
+                        rs.getDate("activity_date").toLocalDate(),
+                        rs.getString("activity_type"),
+                        rs.getString("status"),
+                        rs.getObject("recorded_at", OffsetDateTime.class),
+                        rs.getString("comment")
+                ));
+            }
+            LOGGER.log(Level.INFO, "{0} statuswijzigingen geladen uit database.", changes.size());
+        }
+        return changes;
+    }
+    
+    public List<AttendanceChangeStat> loadAttendanceChangeStats() throws SQLException {
+        List<AttendanceChangeStat> stats = new ArrayList<>();
+        String sql = """
+            SELECT player_id, speelster, groep, aantal_wijzigingen,
+                   wijzigingen_naar_afwezig, last_minute_24u,
+                   gem_uren_na_initieel, max_uren_na_initieel,
+                   gem_uren_tussen_wijzigingen
+            FROM %s.v_attendance_change_stats
+            ORDER BY groep, aantal_wijzigingen DESC, last_minute_24u DESC, speelster
+            """.formatted(schema);
+
+        try (Connection conn = getConnection();
+             PreparedStatement stmt = conn.prepareStatement(sql);
+             ResultSet rs = stmt.executeQuery()) {
+
+            while (rs.next()) {
+                double betweenVal = rs.getDouble("gem_uren_tussen_wijzigingen");
+                Double avgBetween = rs.wasNull() ? null : betweenVal;
+
+                stats.add(new AttendanceChangeStat(
+                        rs.getInt("player_id"),
+                        rs.getString("speelster"),
+                        rs.getInt("groep"),
+                        rs.getInt("aantal_wijzigingen"),
+                        rs.getInt("wijzigingen_naar_afwezig"),
+                        rs.getInt("last_minute_24u"),
+                        rs.getDouble("gem_uren_na_initieel"),
+                        rs.getDouble("max_uren_na_initieel"),
+                        avgBetween
+                ));
+            }
+            LOGGER.log(Level.INFO, "{0} wijzigingsstatistieken geladen uit database.", stats.size());
+        }
+        return stats;
     }
 }

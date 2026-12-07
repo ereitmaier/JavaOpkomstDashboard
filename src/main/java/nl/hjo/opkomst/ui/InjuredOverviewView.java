@@ -155,6 +155,29 @@ public class InjuredOverviewView extends BorderPane {
             colRaw.setCellValueFactory(c -> new SimpleStringProperty(c.getValue().rawLast8()));
             colRaw.setStyle("-fx-font-family: 'Monospaced';");
 
+            colRaw.setCellFactory(column -> new TableCell<>() {
+                private final Tooltip tooltip = new Tooltip();
+
+                {
+                    tooltip.setShowDelay(Duration.millis(200));
+                    tooltip.setStyle("-fx-font-family: 'Monospaced'; -fx-font-size: 12px;");
+                }
+
+                @Override
+                protected void updateItem(String item, boolean empty) {
+                    super.updateItem(item, empty);
+                    if (empty || item == null || item.isBlank()) {
+                        setText(null);
+                        setTooltip(null);
+                    } else {
+                        setText(item);
+                        InjuredPlayerStats player = getTableRow() != null ? getTableRow().getItem() : null;
+                        tooltip.setText(buildLast8Tooltip(player, item));
+                        setTooltip(tooltip);
+                    }
+                }
+            });
+
             table.getColumns().addAll(List.of(colAttBefore, colPctBefore, colRaw));
         }
 
@@ -162,6 +185,33 @@ public class InjuredOverviewView extends BorderPane {
         return table;
     }
 
+    private String buildLast8Tooltip(InjuredPlayerStats player, String rawLast8) {List<LocalDate> allDates = historyData.trainingDates();
+        // Verwijder spaties en blokhaken zodat alleen de statusletters overblijven
+        String cleaned = rawLast8.replace(" ", "")
+                                 .replace("[", "")
+                                 .replace("]", "");
+
+        if (allDates.isEmpty()) {
+            return "Reeks: " + rawLast8;
+        }
+
+        int count = Math.min(8, Math.min(allDates.size(), cleaned.length()));
+        List<LocalDate> lastDates = allDates.subList(allDates.size() - count, allDates.size());
+        String codes = cleaned.substring(cleaned.length() - count);
+
+        StringBuilder sb = new StringBuilder();
+        if (player != null) {
+            sb.append(player.firstName()).append(" — Laatste ").append(count).append(" trainingen:\n");
+        }
+        for (int i = 0; i < count; i++) {
+            sb.append(lastDates.get(i).format(dtf))
+              .append(" : ")
+              .append(codes.charAt(i))
+              .append("\n");
+        }
+        return sb.toString().trim();
+    }
+    
     private void copyToClipboard(Button btn) {
         int minStreak = minStreakSpinner.getValue();
         boolean isDetail = rbDetail.isSelected();
