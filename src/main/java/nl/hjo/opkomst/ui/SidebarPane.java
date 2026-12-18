@@ -56,6 +56,7 @@ public class SidebarPane extends VBox {
         RadioButton rbGrafieken = createRadio("📊 Fitheidsgrafieken", false);
         RadioButton rbGeblesseerd = createRadio("🏥 Geblesseerden Overzicht", false);
         RadioButton rbWijzigingen = createRadio("📝 Wijzigingen Overzicht", false);
+        RadioButton rbTotaal = createRadio("📈 Totaal Overzicht", false);
 
         viewModeGroup.selectedToggleProperty().addListener((obs, oldVal, newVal) -> {
             if (newVal != null) {
@@ -66,7 +67,7 @@ public class SidebarPane extends VBox {
         getChildren().addAll(
                 sideTitle, refreshBtn, new Separator(),
                 dateLabel, datePicker, warningLabel, new Separator(),
-                modeLabel, rbStandaard, rbOngefilterd, rbSnel, rbGeavanceerd, rbGrafieken, rbGeblesseerd, rbWijzigingen
+                modeLabel, rbStandaard, rbOngefilterd, rbSnel, rbGeavanceerd, rbGrafieken, rbGeblesseerd, rbWijzigingen, rbTotaal
         );
     }
 

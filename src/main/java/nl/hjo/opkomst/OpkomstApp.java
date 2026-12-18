@@ -175,6 +175,14 @@ public class OpkomstApp extends Application {
                     UiHelper.showAlert(Alert.AlertType.ERROR, "Database Fout", "Kon wijzigingen niet laden: " + e.getMessage());
                 }
             }
+            case "📈 Totaal Overzicht" -> {
+                try {
+                    var history = dbService.loadTrainingHistory(selectedDate);
+                    mainContentPane.getChildren().add(new TotalOverview(history, selectedDate));
+                } catch (SQLException e) {
+                    UiHelper.showAlert(Alert.AlertType.ERROR, "Database Fout", "Kon trainingshistorie niet laden: " + e.getMessage());
+                }
+            }
             default ->
                 mainContentPane.getChildren().add(new StandardView(currentPlayers, selectedDate, activities.get(selectedDate)));
         }

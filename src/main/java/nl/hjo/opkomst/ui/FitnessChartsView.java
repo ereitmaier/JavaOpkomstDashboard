@@ -2,7 +2,7 @@
  * Click nbfs://nbhost/SystemFileSystem/Templates/Licenses/license-default.txt to change this license
  * Click nbfs://nbhost/SystemFileSystem/Templates/Classes/Class.java to edit this template
  */
-package nl.hjo.opkomst.ui;
+    package nl.hjo.opkomst.ui;
 
 import javafx.embed.swing.SwingFXUtils;
 import javafx.geometry.Insets;
