@@ -20,7 +20,7 @@ public class DatabaseService {
     private static final Logger LOGGER = Logger.getLogger(DatabaseService.class.getName());
     private static final Path USER_HOME = Path.of(System.getProperty("user.home"));
     private static final Path LOG_FILE = USER_HOME.resolve("opkomst_dashboard.log");
-    private static final Path CONFIG_FILE = USER_HOME.resolve("opkomst_dashboard.properties");
+    private static final Path CONFIG_FILE = USER_HOME.resolve(".opkomst_dashboard.properties");
 
     private static String host;
     private static int port;
